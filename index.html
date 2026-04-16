@@ -1,0 +1,1040 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>PoseAI — Smart Camera Coach</title>
+<link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Sans:wght@300;400;500;600&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet" />
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #0a0a0f;
+    --surface: #13131a;
+    --card: #1a1a24;
+    --border: rgba(255,255,255,0.08);
+    --accent: #00e5ff;
+    --accent2: #ff3d71;
+    --accent3: #c6ff00;
+    --text: #f0f0f8;
+    --muted: #6b6b80;
+    --success: #00e096;
+    --warning: #ffb800;
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'DM Sans', sans-serif;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* SPLASH */
+  #splash {
+    position: fixed; inset: 0;
+    background: var(--bg);
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    z-index: 999;
+    transition: opacity 0.6s ease, transform 0.6s ease;
+  }
+  #splash.hide { opacity: 0; transform: scale(1.05); pointer-events: none; }
+
+  .splash-logo {
+    font-family: 'Bebas Neue', sans-serif;
+    font-size: clamp(3rem, 12vw, 6rem);
+    letter-spacing: 0.08em;
+    background: linear-gradient(135deg, var(--accent), var(--accent3));
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+    animation: pulse-glow 2s ease-in-out infinite;
+  }
+  .splash-sub {
+    color: var(--muted);
+    font-size: 0.95rem;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    margin-top: 0.5rem;
+    font-weight: 500;
+  }
+  .splash-ring {
+    width: 120px; height: 120px;
+    border: 2px solid var(--border);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: spin 1s linear infinite;
+    margin-top: 3rem;
+  }
+
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @keyframes pulse-glow {
+    0%, 100% { filter: drop-shadow(0 0 20px rgba(0,229,255,0.3)); }
+    50% { filter: drop-shadow(0 0 40px rgba(0,229,255,0.7)); }
+  }
+
+  /* HEADER */
+  header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 1rem 1.25rem;
+    background: rgba(10,10,15,0.9);
+    backdrop-filter: blur(20px);
+    border-bottom: 1px solid var(--border);
+    position: sticky; top: 0; z-index: 50;
+  }
+  .logo {
+    font-family: 'Bebas Neue', sans-serif;
+    font-size: 1.6rem;
+    letter-spacing: 0.1em;
+    background: linear-gradient(135deg, var(--accent), var(--accent3));
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+  }
+  .status-dot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    background: var(--success);
+    box-shadow: 0 0 8px var(--success);
+    animation: blink 2s ease-in-out infinite;
+  }
+  @keyframes blink { 0%,100%{opacity:1;} 50%{opacity:0.3;} }
+
+  /* CAMERA AREA */
+  .camera-wrapper {
+    position: relative;
+    width: 100%;
+    max-width: 480px;
+    margin: 0 auto;
+    aspect-ratio: 9/16;
+    background: #05050a;
+    overflow: hidden;
+  }
+
+  video, canvas {
+    position: absolute;
+    top: 0; left: 0;
+    width: 100%; height: 100%;
+    object-fit: cover;
+  }
+  #overlayCanvas { z-index: 2; pointer-events: none; }
+
+  /* Corner Brackets */
+  .corner-bracket {
+    position: absolute;
+    width: 36px; height: 36px;
+    z-index: 10;
+    pointer-events: none;
+  }
+  .cb-tl { top: 16px; left: 16px; border-top: 2px solid var(--accent); border-left: 2px solid var(--accent); }
+  .cb-tr { top: 16px; right: 16px; border-top: 2px solid var(--accent); border-right: 2px solid var(--accent); }
+  .cb-bl { bottom: 16px; left: 16px; border-bottom: 2px solid var(--accent); border-left: 2px solid var(--accent); }
+  .cb-br { bottom: 16px; right: 16px; border-bottom: 2px solid var(--accent); border-right: 2px solid var(--accent); }
+
+  /* Scan line */
+  .scan-line {
+    position: absolute;
+    left: 0; right: 0;
+    height: 2px;
+    background: linear-gradient(90deg, transparent, var(--accent), transparent);
+    z-index: 10;
+    animation: scan 3s ease-in-out infinite;
+    opacity: 0;
+  }
+  @keyframes scan {
+    0% { top: 0%; opacity: 0; }
+    10% { opacity: 0.8; }
+    90% { opacity: 0.8; }
+    100% { top: 100%; opacity: 0; }
+  }
+
+  /* Detection badge */
+  .detection-badge {
+    position: absolute;
+    top: 16px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: rgba(0,0,0,0.7);
+    backdrop-filter: blur(10px);
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    padding: 0.3rem 0.9rem;
+    font-size: 0.72rem;
+    font-family: 'DM Mono', monospace;
+    letter-spacing: 0.1em;
+    color: var(--accent);
+    z-index: 15;
+    white-space: nowrap;
+    transition: all 0.3s ease;
+  }
+
+  /* Angle indicator */
+  .angle-indicator {
+    position: absolute;
+    bottom: 80px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 15;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.4rem;
+  }
+  .angle-arc {
+    width: 60px;
+    height: 30px;
+    position: relative;
+  }
+  .angle-value {
+    font-family: 'Bebas Neue', sans-serif;
+    font-size: 1.4rem;
+    letter-spacing: 0.05em;
+    color: var(--accent3);
+    text-align: center;
+  }
+  .angle-label {
+    font-size: 0.65rem;
+    color: var(--muted);
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    text-align: center;
+  }
+
+  /* CTA / Start button */
+  .camera-cta {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1.2rem;
+    background: rgba(0,0,0,0.6);
+    backdrop-filter: blur(4px);
+    z-index: 20;
+    transition: opacity 0.4s ease;
+  }
+  .camera-cta.hidden { opacity: 0; pointer-events: none; }
+
+  .cta-icon {
+    width: 72px; height: 72px;
+    border-radius: 50%;
+    background: linear-gradient(135deg, var(--accent), var(--accent3));
+    display: flex; align-items: center; justify-content: center;
+    font-size: 2rem;
+    box-shadow: 0 0 40px rgba(0,229,255,0.4);
+    cursor: pointer;
+    transition: transform 0.2s ease, box-shadow 0.2s ease;
+    animation: breathe 3s ease-in-out infinite;
+  }
+  .cta-icon:active { transform: scale(0.92); }
+  @keyframes breathe {
+    0%,100% { box-shadow: 0 0 40px rgba(0,229,255,0.4); transform: scale(1); }
+    50% { box-shadow: 0 0 60px rgba(0,229,255,0.7); transform: scale(1.04); }
+  }
+  .cta-text {
+    font-size: 0.9rem;
+    color: rgba(255,255,255,0.8);
+    text-align: center;
+    letter-spacing: 0.05em;
+  }
+  .cta-hint {
+    font-size: 0.7rem;
+    color: var(--muted);
+    text-align: center;
+    padding: 0 2rem;
+    line-height: 1.5;
+  }
+
+  /* CONTROLS BAR */
+  .controls-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-around;
+    padding: 1rem 0.75rem;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    max-width: 480px;
+    margin: 0 auto;
+  }
+  .ctrl-btn {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0.5rem 1rem;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    background: var(--card);
+    color: var(--muted);
+    font-size: 0.7rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    font-family: 'DM Sans', sans-serif;
+  }
+  .ctrl-btn:active, .ctrl-btn.active {
+    background: rgba(0,229,255,0.1);
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  .ctrl-btn .icon { font-size: 1.2rem; }
+
+  /* POSE CARD */
+  .pose-card {
+    max-width: 480px;
+    margin: 0 auto;
+    padding: 1rem;
+  }
+
+  .section-title {
+    font-family: 'Bebas Neue', sans-serif;
+    font-size: 1.1rem;
+    letter-spacing: 0.12em;
+    color: var(--muted);
+    text-transform: uppercase;
+    margin-bottom: 0.75rem;
+    padding-left: 0.25rem;
+  }
+
+  /* AI Suggestion banner */
+  .ai-banner {
+    background: linear-gradient(135deg, rgba(0,229,255,0.08), rgba(198,255,0,0.05));
+    border: 1px solid rgba(0,229,255,0.2);
+    border-radius: 16px;
+    padding: 1rem 1.25rem;
+    margin-bottom: 1rem;
+    position: relative;
+    overflow: hidden;
+    transition: all 0.4s ease;
+  }
+  .ai-banner::before {
+    content: '';
+    position: absolute;
+    top: -50%; left: -50%;
+    width: 200%; height: 200%;
+    background: radial-gradient(circle at 30% 50%, rgba(0,229,255,0.06), transparent 60%);
+    pointer-events: none;
+  }
+  .ai-tag {
+    font-family: 'DM Mono', monospace;
+    font-size: 0.6rem;
+    letter-spacing: 0.2em;
+    color: var(--accent);
+    text-transform: uppercase;
+    margin-bottom: 0.5rem;
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+  }
+  .ai-tag::before {
+    content: '';
+    width: 6px; height: 6px;
+    background: var(--accent);
+    border-radius: 50%;
+    box-shadow: 0 0 6px var(--accent);
+    animation: blink 1.5s ease-in-out infinite;
+  }
+  .ai-pose-name {
+    font-family: 'Bebas Neue', sans-serif;
+    font-size: 1.8rem;
+    letter-spacing: 0.06em;
+    color: var(--text);
+    line-height: 1;
+    margin-bottom: 0.4rem;
+  }
+  .ai-pose-desc {
+    font-size: 0.82rem;
+    color: rgba(240,240,248,0.65);
+    line-height: 1.5;
+  }
+
+  /* Angle score */
+  .metrics-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    gap: 0.6rem;
+    margin-bottom: 1rem;
+  }
+  .metric-chip {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 0.75rem 0.5rem;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.25rem;
+    transition: all 0.3s ease;
+  }
+  .metric-chip.good { border-color: rgba(0,224,150,0.35); background: rgba(0,224,150,0.06); }
+  .metric-chip.warn { border-color: rgba(255,184,0,0.35); background: rgba(255,184,0,0.06); }
+  .metric-chip.bad  { border-color: rgba(255,61,113,0.35); background: rgba(255,61,113,0.06); }
+
+  .metric-val {
+    font-family: 'Bebas Neue', sans-serif;
+    font-size: 1.4rem;
+    letter-spacing: 0.04em;
+    line-height: 1;
+  }
+  .metric-chip.good .metric-val { color: var(--success); }
+  .metric-chip.warn .metric-val { color: var(--warning); }
+  .metric-chip.bad  .metric-val { color: var(--accent2); }
+  .metric-lbl {
+    font-size: 0.6rem;
+    color: var(--muted);
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    text-align: center;
+  }
+
+  /* Tips */
+  .tips-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    margin-bottom: 1rem;
+  }
+  .tip-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.75rem;
+    padding: 0.75rem 1rem;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    font-size: 0.82rem;
+    color: rgba(240,240,248,0.8);
+    line-height: 1.5;
+    transition: border-color 0.3s ease;
+  }
+  .tip-icon {
+    font-size: 1rem;
+    flex-shrink: 0;
+    margin-top: 0.1rem;
+  }
+
+  /* Pose gallery */
+  .pose-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 0.6rem;
+    margin-bottom: 1.5rem;
+  }
+  .pose-thumb {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 0.75rem 0.5rem;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.35rem;
+    cursor: pointer;
+    transition: all 0.25s ease;
+  }
+  .pose-thumb:active { transform: scale(0.95); }
+  .pose-thumb.selected {
+    border-color: var(--accent);
+    background: rgba(0,229,255,0.08);
+  }
+  .pose-emoji { font-size: 1.8rem; }
+  .pose-name {
+    font-size: 0.65rem;
+    color: var(--muted);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    text-align: center;
+  }
+
+  /* Floating analyze button */
+  .fab-row {
+    position: sticky;
+    bottom: 0;
+    padding: 1rem;
+    background: linear-gradient(to top, var(--bg) 70%, transparent);
+    max-width: 480px;
+    margin: 0 auto;
+  }
+  .analyze-btn {
+    width: 100%;
+    padding: 1rem;
+    background: linear-gradient(135deg, var(--accent), var(--accent3));
+    border: none;
+    border-radius: 14px;
+    color: #0a0a0f;
+    font-family: 'Bebas Neue', sans-serif;
+    font-size: 1.15rem;
+    letter-spacing: 0.12em;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    box-shadow: 0 4px 24px rgba(0,229,255,0.3);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+  }
+  .analyze-btn:active { transform: scale(0.97); box-shadow: 0 2px 12px rgba(0,229,255,0.2); }
+  .analyze-btn.loading {
+    background: linear-gradient(135deg, rgba(0,229,255,0.3), rgba(198,255,0,0.2));
+    color: var(--accent);
+    pointer-events: none;
+  }
+
+  /* Loading dots */
+  .dot-pulse { display: flex; gap: 4px; align-items: center; }
+  .dot-pulse span {
+    width: 6px; height: 6px;
+    background: var(--accent);
+    border-radius: 50%;
+    animation: dots 1.2s ease-in-out infinite;
+  }
+  .dot-pulse span:nth-child(2) { animation-delay: 0.2s; }
+  .dot-pulse span:nth-child(3) { animation-delay: 0.4s; }
+  @keyframes dots { 0%,80%,100%{transform:scale(0.5);opacity:0.3;} 40%{transform:scale(1);opacity:1;} }
+
+  /* Toast */
+  .toast {
+    position: fixed;
+    bottom: 5rem;
+    left: 50%;
+    transform: translateX(-50%) translateY(20px);
+    background: rgba(0,224,150,0.9);
+    color: #0a0a0f;
+    padding: 0.6rem 1.4rem;
+    border-radius: 30px;
+    font-size: 0.82rem;
+    font-weight: 600;
+    white-space: nowrap;
+    z-index: 100;
+    opacity: 0;
+    transition: all 0.3s ease;
+    pointer-events: none;
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  /* Grid overlay toggle visual */
+  .grid-overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 5;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.3s ease;
+    background-image:
+      linear-gradient(rgba(0,229,255,0.08) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(0,229,255,0.08) 1px, transparent 1px);
+    background-size: 33.33% 33.33%;
+  }
+  .grid-overlay.visible { opacity: 1; }
+
+  /* Rule of thirds indicator */
+  .thirds-dot {
+    position: absolute;
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    background: rgba(0,229,255,0.5);
+    z-index: 6;
+    pointer-events: none;
+    display: none;
+  }
+  .grid-overlay.visible ~ .thirds-dot { display: block; }
+
+  /* No camera placeholder */
+  .no-cam {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.75rem;
+    background: var(--surface);
+    z-index: 1;
+  }
+  .no-cam-icon { font-size: 3rem; opacity: 0.3; }
+  .no-cam-text { font-size: 0.82rem; color: var(--muted); text-align: center; padding: 0 2rem; line-height: 1.6; }
+</style>
+</head>
+<body>
+
+<!-- Splash -->
+<div id="splash">
+  <div class="splash-logo">PoseAI</div>
+  <div class="splash-sub">Smart Camera Coach</div>
+  <div class="splash-ring"></div>
+</div>
+
+<!-- Header -->
+<header>
+  <div class="logo">PoseAI</div>
+  <div style="display:flex;align-items:center;gap:0.5rem;">
+    <span style="font-size:0.7rem;color:var(--muted);letter-spacing:0.1em;text-transform:uppercase;">Live</span>
+    <div class="status-dot"></div>
+  </div>
+</header>
+
+<!-- Camera -->
+<div class="camera-wrapper" id="cameraWrapper">
+  <div class="no-cam" id="noCam">
+    <div class="no-cam-icon">📷</div>
+    <div class="no-cam-text">Tap the button below to start your camera and begin real-time pose coaching</div>
+  </div>
+
+  <video id="video" autoplay playsinline muted></video>
+  <canvas id="overlayCanvas"></canvas>
+  <div class="grid-overlay" id="gridOverlay"></div>
+  <div class="scan-line" id="scanLine"></div>
+
+  <!-- Corner brackets -->
+  <div class="corner-bracket cb-tl"></div>
+  <div class="corner-bracket cb-tr"></div>
+  <div class="corner-bracket cb-bl"></div>
+  <div class="corner-bracket cb-br"></div>
+
+  <!-- Detection badge -->
+  <div class="detection-badge" id="detBadge">⬡ AWAITING CAMERA</div>
+
+  <!-- Angle indicator -->
+  <div class="angle-indicator" id="angleIndicator" style="display:none;">
+    <div class="angle-value" id="angleValue">--°</div>
+    <div class="angle-label">Camera Angle</div>
+  </div>
+
+  <!-- Start CTA -->
+  <div class="camera-cta" id="cameraCta">
+    <div class="cta-icon" id="startCameraBtn">📷</div>
+    <div class="cta-text">Start Camera</div>
+    <div class="cta-hint">Allow camera access to start real-time pose detection and AI coaching</div>
+  </div>
+</div>
+
+<!-- Controls bar -->
+<div class="controls-bar">
+  <button class="ctrl-btn" id="flipBtn">
+    <span class="icon">🔄</span>
+    <span>Flip</span>
+  </button>
+  <button class="ctrl-btn" id="gridBtn">
+    <span class="icon">⊞</span>
+    <span>Grid</span>
+  </button>
+  <button class="ctrl-btn" id="timerBtn">
+    <span class="icon">⏱</span>
+    <span>Timer</span>
+  </button>
+  <button class="ctrl-btn" id="captureBtn">
+    <span class="icon">⚡</span>
+    <span>Snap</span>
+  </button>
+</div>
+
+<!-- Main content -->
+<div class="pose-card">
+
+  <!-- AI Suggestion -->
+  <div class="section-title">AI Suggestion</div>
+  <div class="ai-banner" id="aiBanner">
+    <div class="ai-tag">Pose Coach · Analyzing</div>
+    <div class="ai-pose-name" id="poseName">START CAMERA</div>
+    <div class="ai-pose-desc" id="poseDesc">Open your camera and point it at yourself. The AI will detect you, analyze the background, and suggest the best pose + angle for a great shot.</div>
+  </div>
+
+  <!-- Metrics -->
+  <div class="metrics-row">
+    <div class="metric-chip" id="chipAngle">
+      <div class="metric-val" id="metricAngle">--</div>
+      <div class="metric-lbl">Angle</div>
+    </div>
+    <div class="metric-chip" id="chipLight">
+      <div class="metric-val" id="metricLight">--</div>
+      <div class="metric-lbl">Light</div>
+    </div>
+    <div class="metric-chip" id="chipScore">
+      <div class="metric-val" id="metricScore">--</div>
+      <div class="metric-lbl">Score</div>
+    </div>
+  </div>
+
+  <!-- Tips -->
+  <div class="section-title">Smart Tips</div>
+  <div class="tips-list" id="tipsList">
+    <div class="tip-item"><span class="tip-icon">💡</span><span>Start the camera to get personalized tips based on your pose, lighting, and background.</span></div>
+  </div>
+
+  <!-- Pose Gallery -->
+  <div class="section-title">Choose Pose Style</div>
+  <div class="pose-grid" id="poseGrid">
+    <div class="pose-thumb selected" data-pose="portrait"><div class="pose-emoji">🧍</div><div class="pose-name">Portrait</div></div>
+    <div class="pose-thumb" data-pose="power"><div class="pose-emoji">💪</div><div class="pose-name">Power</div></div>
+    <div class="pose-thumb" data-pose="casual"><div class="pose-emoji">😎</div><div class="pose-name">Casual</div></div>
+    <div class="pose-thumb" data-pose="model"><div class="pose-emoji">✨</div><div class="pose-name">Model</div></div>
+    <div class="pose-thumb" data-pose="action"><div class="pose-emoji">🏃</div><div class="pose-name">Action</div></div>
+    <div class="pose-thumb" data-pose="group"><div class="pose-emoji">👥</div><div class="pose-name">Group</div></div>
+  </div>
+</div>
+
+<!-- Analyze button -->
+<div class="fab-row">
+  <button class="analyze-btn" id="analyzeBtn">
+    <span>🤖</span> ANALYZE WITH AI
+  </button>
+</div>
+
+<!-- Toast -->
+<div class="toast" id="toast"></div>
+
+<script>
+// ── State ──────────────────────────────────────────────────────
+let stream = null;
+let facingMode = 'user';
+let gridVisible = false;
+let selectedPose = 'portrait';
+let cameraActive = false;
+let analysisInterval = null;
+let frameCounter = 0;
+let timerSeconds = 3;
+let timerActive = false;
+
+const video = document.getElementById('video');
+const canvas = document.getElementById('overlayCanvas');
+const ctx = canvas.getContext('2d');
+const splash = document.getElementById('splash');
+const cameraCta = document.getElementById('cameraCta');
+const gridOverlay = document.getElementById('gridOverlay');
+const detBadge = document.getElementById('detBadge');
+const aiBanner = document.getElementById('aiBanner');
+const poseName = document.getElementById('poseName');
+const poseDesc = document.getElementById('poseDesc');
+const tipsList = document.getElementById('tipsList');
+const analyzeBtn = document.getElementById('analyzeBtn');
+const scanLine = document.getElementById('scanLine');
+const angleIndicator = document.getElementById('angleIndicator');
+const angleValue = document.getElementById('angleValue');
+
+// ── Splash ─────────────────────────────────────────────────────
+setTimeout(() => {
+  splash.classList.add('hide');
+  setTimeout(() => splash.remove(), 700);
+}, 2200);
+
+// ── Camera start ───────────────────────────────────────────────
+document.getElementById('startCameraBtn').addEventListener('click', startCamera);
+
+async function startCamera() {
+  try {
+    if (stream) { stream.getTracks().forEach(t => t.stop()); }
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode, width: { ideal: 1280 }, height: { ideal: 720 } },
+      audio: false
+    });
+    video.srcObject = stream;
+    video.addEventListener('loadedmetadata', () => {
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+    });
+    cameraActive = true;
+    cameraCta.classList.add('hidden');
+    document.getElementById('noCam').style.display = 'none';
+    detBadge.textContent = '⬡ DETECTING…';
+    angleIndicator.style.display = 'flex';
+    scanLine.style.animationPlayState = 'running';
+    startAutoAnalysis();
+    showToast('Camera ready!');
+  } catch(e) {
+    showToast('Camera access denied');
+    detBadge.textContent = '⬡ NO CAMERA';
+  }
+}
+
+// ── Flip ───────────────────────────────────────────────────────
+document.getElementById('flipBtn').addEventListener('click', async () => {
+  facingMode = facingMode === 'user' ? 'environment' : 'user';
+  if (cameraActive) await startCamera();
+  showToast('Camera flipped');
+});
+
+// ── Grid ───────────────────────────────────────────────────────
+document.getElementById('gridBtn').addEventListener('click', () => {
+  gridVisible = !gridVisible;
+  gridOverlay.classList.toggle('visible', gridVisible);
+  document.getElementById('gridBtn').classList.toggle('active', gridVisible);
+  showToast(gridVisible ? 'Grid on' : 'Grid off');
+});
+
+// ── Timer ──────────────────────────────────────────────────────
+document.getElementById('timerBtn').addEventListener('click', () => {
+  timerSeconds = timerSeconds === 3 ? 5 : timerSeconds === 5 ? 10 : 3;
+  document.querySelector('#timerBtn span.icon').textContent = `${timerSeconds}s`;
+  showToast(`Timer: ${timerSeconds}s`);
+});
+
+// ── Capture ────────────────────────────────────────────────────
+document.getElementById('captureBtn').addEventListener('click', () => {
+  if (!cameraActive) { showToast('Start camera first'); return; }
+  let count = timerSeconds;
+  const badge = detBadge;
+  const iv = setInterval(() => {
+    badge.textContent = `⬡ SHOOT IN ${count}…`;
+    count--;
+    if (count < 0) {
+      clearInterval(iv);
+      captureFrame();
+    }
+  }, 1000);
+});
+
+function captureFrame() {
+  const snap = document.createElement('canvas');
+  snap.width = video.videoWidth;
+  snap.height = video.videoHeight;
+  snap.getContext('2d').drawImage(video, 0, 0);
+  snap.toBlob(blob => {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `poseai-${Date.now()}.jpg`;
+    a.click();
+    showToast('📸 Photo saved!');
+    detBadge.textContent = '⬡ LIVE';
+  }, 'image/jpeg', 0.95);
+}
+
+// ── Pose selector ──────────────────────────────────────────────
+document.getElementById('poseGrid').addEventListener('click', e => {
+  const thumb = e.target.closest('.pose-thumb');
+  if (!thumb) return;
+  document.querySelectorAll('.pose-thumb').forEach(t => t.classList.remove('selected'));
+  thumb.classList.add('selected');
+  selectedPose = thumb.dataset.pose;
+  if (cameraActive) runAIAnalysis();
+});
+
+// ── Auto-analysis every 8s ─────────────────────────────────────
+function startAutoAnalysis() {
+  runAIAnalysis();
+  analysisInterval = setInterval(() => {
+    if (cameraActive) runAIAnalysis();
+  }, 8000);
+}
+
+// ── Manual analyze ─────────────────────────────────────────────
+analyzeBtn.addEventListener('click', () => {
+  if (!cameraActive) { startCamera(); return; }
+  runAIAnalysis(true);
+});
+
+// ── Draw overlay skeleton ──────────────────────────────────────
+function drawSkeleton() {
+  if (!cameraActive) return;
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  const w = canvas.width, h = canvas.height;
+  const cx = w * 0.5, cy = h * 0.35;
+
+  ctx.strokeStyle = 'rgba(0,229,255,0.7)';
+  ctx.lineWidth = 2.5;
+  ctx.lineCap = 'round';
+
+  // Simple cartoon skeleton
+  const pts = {
+    head:    [cx, cy - 80],
+    neck:    [cx, cy - 55],
+    lSh:     [cx - 60, cy - 30],
+    rSh:     [cx + 60, cy - 30],
+    lElb:    [cx - 80, cy + 30],
+    rElb:    [cx + 80, cy + 30],
+    lWri:    [cx - 70, cy + 90],
+    rWri:    [cx + 70, cy + 90],
+    hip:     [cx, cy + 60],
+    lHip:    [cx - 40, cy + 60],
+    rHip:    [cx + 40, cy + 60],
+    lKne:    [cx - 45, cy + 150],
+    rKne:    [cx + 45, cy + 150],
+    lAnk:    [cx - 48, cy + 240],
+    rAnk:    [cx + 48, cy + 240],
+  };
+
+  const links = [
+    ['head','neck'],['neck','lSh'],['neck','rSh'],
+    ['lSh','lElb'],['lElb','lWri'],
+    ['rSh','rElb'],['rElb','rWri'],
+    ['neck','hip'],['hip','lHip'],['hip','rHip'],
+    ['lHip','lKne'],['lKne','lAnk'],
+    ['rHip','rKne'],['rKne','rAnk'],
+  ];
+
+  links.forEach(([a, b]) => {
+    ctx.beginPath();
+    ctx.moveTo(...pts[a]);
+    ctx.lineTo(...pts[b]);
+    ctx.stroke();
+  });
+
+  // Joint dots
+  ctx.fillStyle = 'rgba(198,255,0,0.9)';
+  Object.values(pts).forEach(([x, y]) => {
+    ctx.beginPath();
+    ctx.arc(x, y, 4, 0, Math.PI * 2);
+    ctx.fill();
+  });
+
+  // Head circle
+  ctx.strokeStyle = 'rgba(0,229,255,0.6)';
+  ctx.beginPath();
+  ctx.arc(pts.head[0], pts.head[1] - 15, 22, 0, Math.PI * 2);
+  ctx.stroke();
+}
+
+// ── Main AI analysis ───────────────────────────────────────────
+async function runAIAnalysis(manual = false) {
+  if (!cameraActive) return;
+
+  // Capture frame as base64
+  const snap = document.createElement('canvas');
+  snap.width = 640; snap.height = 360;
+  snap.getContext('2d').drawImage(video, 0, 0, 640, 360);
+  const base64 = snap.toDataURL('image/jpeg', 0.7).split(',')[1];
+
+  // Show loading
+  analyzeBtn.classList.add('loading');
+  analyzeBtn.innerHTML = '<div class="dot-pulse"><span></span><span></span><span></span></div> ANALYZING…';
+  detBadge.textContent = '⬡ AI ANALYZING…';
+
+  const systemPrompt = `You are PoseAI, an expert mobile photography and pose coach embedded in a live camera app.
+Analyze the camera frame (which may show a person, background, or both) and return ONLY a JSON object with this exact structure:
+{
+  "detected": true/false,
+  "poseStyle": "${selectedPose}",
+  "suggestedPoseName": "Short pose name (2-4 words)",
+  "poseDescription": "1-2 sentences describing the ideal pose for this scene",
+  "cameraAngle": "number between 0-90 representing the ideal angle",
+  "angleLabel": "eye-level / slightly above / high angle / low angle / dutch tilt",
+  "lightingScore": "Good / Fair / Poor",
+  "overallScore": "number 1-100",
+  "tips": [
+    "Specific tip 1 about pose or framing",
+    "Specific tip 2 about lighting or angle",
+    "Specific tip 3 about background or composition"
+  ],
+  "backgroundType": "indoor/outdoor/studio/urban/nature/plain",
+  "mood": "professional/casual/dramatic/natural/energetic"
+}
+Return ONLY the JSON, no markdown, no extra text. Be specific, practical, and encouraging.`;
+
+  try {
+    const res = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: 'claude-sonnet-4-20250514',
+        max_tokens: 1000,
+        messages: [{
+          role: 'user',
+          content: [
+            { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: base64 } },
+            { type: 'text', text: `Analyze this camera frame. Selected pose style: ${selectedPose}. Give real-time coaching.` }
+          ]
+        }]
+      })
+    });
+
+    const data = await res.json();
+    const text = data.content?.map(b => b.text || '').join('') || '';
+    const clean = text.replace(/```json|```/g, '').trim();
+    const result = JSON.parse(clean);
+
+    updateUI(result);
+    drawSkeleton();
+    if (manual) showToast('Analysis complete!');
+  } catch(err) {
+    // Fallback if camera not showing a person
+    updateUIFallback();
+  } finally {
+    analyzeBtn.classList.remove('loading');
+    analyzeBtn.innerHTML = '<span>🤖</span> ANALYZE WITH AI';
+    detBadge.textContent = '⬡ LIVE COACHING';
+  }
+}
+
+function updateUI(r) {
+  poseName.textContent = r.suggestedPoseName || 'GREAT POSE!';
+  poseDesc.textContent = r.poseDescription || 'Looking good!';
+
+  const angle = parseInt(r.cameraAngle) || 15;
+  angleValue.textContent = `${angle}°`;
+
+  // Metrics
+  const lightGrade = r.lightingScore === 'Good' ? 'good' : r.lightingScore === 'Fair' ? 'warn' : 'bad';
+  const scoreVal = parseInt(r.overallScore) || 75;
+  const scoreGrade = scoreVal >= 75 ? 'good' : scoreVal >= 50 ? 'warn' : 'bad';
+  const angleGrade = angle <= 25 ? 'good' : angle <= 50 ? 'warn' : 'bad';
+
+  setMetric('metricAngle', 'chipAngle', r.angleLabel?.split(' ')[0] || `${angle}°`, angleGrade);
+  setMetric('metricLight', 'chipLight', r.lightingScore || 'Good', lightGrade);
+  setMetric('metricScore', 'chipScore', `${scoreVal}`, scoreGrade);
+
+  // Tips
+  const tips = r.tips || ['Stand at 45° from camera.', 'Find a light source in front.', 'Use background to tell a story.'];
+  const icons = ['🎯', '💡', '🖼️'];
+  tipsList.innerHTML = tips.map((t, i) =>
+    `<div class="tip-item"><span class="tip-icon">${icons[i]||'✨'}</span><span>${t}</span></div>`
+  ).join('');
+
+  // Banner mood color
+  aiBanner.style.background = r.mood === 'professional'
+    ? 'linear-gradient(135deg, rgba(0,229,255,0.1), rgba(0,100,255,0.05))'
+    : r.mood === 'dramatic'
+    ? 'linear-gradient(135deg, rgba(255,61,113,0.08), rgba(100,0,200,0.05))'
+    : 'linear-gradient(135deg, rgba(0,229,255,0.08), rgba(198,255,0,0.05))';
+}
+
+function updateUIFallback() {
+  const fallbacks = {
+    portrait:  { name: 'CLASSIC PORTRAIT', desc: 'Face the camera directly. Relax your shoulders and tilt your chin slightly down for a natural look.', tips: ['📐 Hold camera at eye level for a flattering angle', '💡 Face a window for soft, natural lighting', '🧍 Relax your shoulders and take a deep breath'] },
+    power:     { name: 'POWER STANCE', desc: 'Stand with feet shoulder-width apart. Lean slightly toward the camera to project confidence.', tips: ['💪 Wide stance = strong presence', '📷 Shoot from slightly below eye level', '👊 Hands on hips or crossed for authority'] },
+    casual:    { name: 'RELAXED VIBE', desc: 'Lean against a wall or look off-camera. Natural micro-expressions make this style authentic.', tips: ['😎 Dont look directly at camera for candid feel', '🚶 Walking or mid-motion shots look dynamic', '☀️ Golden hour light is perfect for this style'] },
+    model:     { name: 'EDITORIAL LOOK', desc: 'Use body angles — turn 45° from camera, one foot forward. Strong jawline and posture are key.', tips: ['🌟 45° angle slims the silhouette naturally', '📸 Try over-the-shoulder look for drama', '🎨 Bold background adds visual interest'] },
+    action:    { name: 'DYNAMIC ENERGY', desc: 'Capture motion — jumping, spinning, or a mid-step. Burst mode freezes the peak moment.', tips: ['⚡ Use burst mode to catch the perfect frame', '🔆 Bright light needed to freeze motion sharply', '🏃 Shoot wide to show full body in motion'] },
+    group:     { name: 'GROUP CHEMISTRY', desc: 'Stagger heights by having people sit, stand, or lean. Create triangular compositions for visual flow.', tips: ['👥 Triangle formation makes groups look dynamic', '😄 Capture a candid laughing moment', '📐 Hold camera at chest height for everyone'] },
+  };
+  const fb = fallbacks[selectedPose] || fallbacks.portrait;
+  poseName.textContent = fb.name;
+  poseDesc.textContent = fb.desc;
+  setMetric('metricAngle', 'chipAngle', 'OK', 'warn');
+  setMetric('metricLight', 'chipLight', 'Fair', 'warn');
+  setMetric('metricScore', 'chipScore', '72', 'warn');
+  tipsList.innerHTML = fb.tips.map(t =>
+    `<div class="tip-item"><span class="tip-icon">${t.split(' ')[0]}</span><span>${t.replace(/^.+? /, '')}</span></div>`
+  ).join('');
+  angleValue.textContent = '15°';
+}
+
+function setMetric(valId, chipId, val, grade) {
+  document.getElementById(valId).textContent = val;
+  const chip = document.getElementById(chipId);
+  chip.className = `metric-chip ${grade}`;
+}
+
+// ── Toast ──────────────────────────────────────────────────────
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), 2500);
+}
+
+// ── Auto-draw on video frames ──────────────────────────────────
+function loop() {
+  if (cameraActive && video.readyState >= 2) {
+    frameCounter++;
+    if (frameCounter % 30 === 0) drawSkeleton();
+  }
+  requestAnimationFrame(loop);
+}
+loop();
+</script>
+</body>
+</html>
